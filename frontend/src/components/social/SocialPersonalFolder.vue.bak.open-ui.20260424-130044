@@ -1,0 +1,335 @@
+<template>
+  <section class="spf" data-tm="TM_SOCIAL_PERSONAL_FOLDER_COMPONENT_V1">
+    <div class="spf__head">
+      <div>
+        <span class="spf__eyebrow">Soukromý prostor</span>
+        <h2>📁 Osobní složka</h2>
+        <p>
+          Soukromé dokumenty uživatele: životopisy, motivační dopisy, průvodní dopisy,
+          odpovědi zaměstnavatelů, uložené pracovní nabídky a další osobní podklady.
+        </p>
+      </div>
+
+      <button class="spf__btn" type="button" @click="loadDocuments">
+        Obnovit
+      </button>
+    </div>
+
+    <div class="spf__chips">
+      <span>🔒 Vidí pouze vlastník účtu</span>
+      <span>🆔 Vázáno na Trezzo ID</span>
+      <span>📄 Dokumenty práce</span>
+    </div>
+
+    <div v-if="loading" class="spf__state">Načítám osobní složku…</div>
+
+    <div v-else-if="error" class="spf__state spf__state--error">
+      {{ error }}
+    </div>
+
+    <div v-else-if="!documents.length" class="spf__empty">
+      <strong>Zatím tu nic není.</strong>
+      <span>
+        Jakmile uložíš motivační dopis, životopis nebo pracovní dokument,
+        objeví se v této soukromé složce.
+      </span>
+    </div>
+
+    <div v-else class="spf__list">
+      <article v-for="doc in documents" :key="doc._id || doc.id" class="spfDoc">
+        <div class="spfDoc__icon">{{ iconFor(doc?.type) }}</div>
+
+        <div class="spfDoc__body">
+          <strong>{{ doc.title || "Osobní dokument" }}</strong>
+          <span>{{ metaFor(doc) }}</span>
+        </div>
+
+        <button class="spf__btn spf__btn--ghost" type="button" @click="downloadDocument(doc)">
+          Stáhnout
+        </button>
+      </article>
+    </div>
+  </section>
+</template>
+
+<script setup>
+import { onMounted, ref } from "vue";
+
+const documents = ref([]);
+const loading = ref(false);
+const error = ref("");
+const folderOpen = ref(false);
+
+const typeLabels = {
+  motivation_letter: "Motivační dopis",
+  cover_letter: "Průvodní dopis",
+  cv: "Životopis",
+  employer_letter: "Dopis od zaměstnavatele",
+  job_offer: "Pracovní nabídka",
+  work_document: "Pracovní dokument",
+  personal_note: "Osobní poznámka",
+  other: "Dokument",
+};
+
+const typeIcons = {
+  motivation_letter: "✉️",
+  cover_letter: "📨",
+  cv: "📄",
+  employer_letter: "🏢",
+  job_offer: "💼",
+  work_document: "🗂️",
+  personal_note: "📝",
+  other: "📁",
+};
+
+function typeLabel(type) {
+  return typeLabels[String(type || "").trim()] || "Dokument";
+}
+
+function iconFor(type) {
+  return typeIcons[String(type || "").trim()] || "📁";
+}
+
+function metaFor(doc) {
+  const dateRaw = doc?.updatedAt || doc?.createdAt || "";
+  let dateText = "";
+
+  if (dateRaw) {
+    try {
+      dateText = new Intl.DateTimeFormat("cs-CZ", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(new Date(dateRaw));
+    } catch {}
+  }
+
+  return [typeLabel(doc?.type), dateText].filter(Boolean).join(" · ");
+}
+
+async function toggleFolder() {
+  folderOpen.value = !folderOpen.value;
+  if (folderOpen.value && !documents.value.length) {
+    await loadDocuments();
+  }
+}
+
+async function loadDocuments() {
+  loading.value = true;
+  error.value = "";
+
+  try {
+    const res = await fetch("/api/work/personal-documents/me", {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok || data?.ok === false) {
+      throw new Error(data?.error?.message || data?.message || `HTTP ${res.status}`);
+    }
+
+    documents.value = Array.isArray(data?.items)
+      ? data.items
+      : Array.isArray(data?.data?.items)
+        ? data.data.items
+        : [];
+  } catch (e) {
+    documents.value = [];
+    error.value = String(e?.message || "Osobní složku se nepodařilo načíst.");
+  } finally {
+    loading.value = false;
+  }
+}
+
+function downloadDocument(doc) {
+  const id = String(doc?._id || doc?.id || "").trim();
+  if (!id) return;
+  window.open(`/api/work/personal-documents/${encodeURIComponent(id)}/download`, "_blank", "noopener");
+}
+
+// Načítáme až po otevření složky, aby profil zůstal rychlý a složka působila jako skutečný soukromý prostor.
+</script>
+
+<style scoped>
+.spf {
+  margin: 18px 0;
+  padding: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 24px;
+  background:
+    linear-gradient(145deg, rgba(15, 23, 42, 0.94), rgba(17, 24, 39, 0.74)),
+    radial-gradient(circle at 10% 0%, rgba(96, 165, 250, 0.16), transparent 36%);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.22);
+}
+
+.spf__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.spf__eyebrow {
+  display: inline-flex;
+  margin-bottom: 5px;
+  font-size: 0.76rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #93c5fd;
+}
+
+.spf h2 {
+  margin: 0;
+  color: #f8fafc;
+  font-size: 1.28rem;
+}
+
+.spf p {
+  margin: 6px 0 0;
+  color: rgba(226, 232, 240, 0.72);
+  line-height: 1.45;
+}
+
+.spf__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.spf__chips span {
+  padding: 7px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(226, 232, 240, 0.82);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.spf__toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 12px;
+}
+
+.spf__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.spf__btn--primary {
+  border-color: rgba(96, 165, 250, 0.42);
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.92), rgba(99, 102, 241, 0.88));
+  color: #fff;
+}
+
+.spf__closed {
+  display: grid;
+  gap: 5px;
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.64);
+  color: rgba(226, 232, 240, 0.8);
+}
+
+.spf__closed strong {
+  color: #f8fafc;
+}
+
+.spf__state,
+.spf__empty {
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.64);
+  color: rgba(226, 232, 240, 0.78);
+}
+
+.spf__state--error {
+  color: #fecaca;
+}
+
+.spf__empty {
+  display: grid;
+  gap: 4px;
+}
+
+.spf__empty strong {
+  color: #f8fafc;
+}
+
+.spf__list {
+  display: grid;
+  gap: 10px;
+}
+
+.spfDoc {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 18px;
+  background: rgba(2, 6, 23, 0.42);
+}
+
+.spfDoc__icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 15px;
+  background: rgba(59, 130, 246, 0.16);
+}
+
+.spfDoc__body {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.spfDoc__body strong {
+  overflow: hidden;
+  color: #f8fafc;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spfDoc__body span {
+  color: rgba(226, 232, 240, 0.62);
+  font-size: 0.86rem;
+}
+
+.spf__btn {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  padding: 10px 13px;
+  background: rgba(255, 255, 255, 0.09);
+  color: #f8fafc;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.spf__btn--ghost {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+@media (max-width: 720px) {
+  .spf__head {
+    display: grid;
+  }
+
+  .spfDoc {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .spfDoc .spf__btn {
+    grid-column: 1 / -1;
+  }
+}
+</style>
